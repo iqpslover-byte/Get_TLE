@@ -1,0 +1,42 @@
+name: Fetch catalog debut dates
+
+# カタログ登録日（satcat_debut）。この種類は1日1回・17:00 UTC 以降という目安＝毎日 20:15 UTC（日本時間 5:15）に1回だけ。
+# 登録は 17〜19時 UTC ごろに載る事が多い。毎時の fetch-tle.yml（0分）と rpo.yml（30分）に push がぶつからない分にする。
+# ★手動で何度も流さない（1日1回の目安を超える）
+on:
+  schedule:
+    - cron: '15 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  debut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Fetch satcat_debut
+        env:
+          SPACETRACK_USERNAME: ${{ secrets.SPACETRACK_USERNAME }}
+          SPACETRACK_PASSWORD: ${{ secrets.SPACETRACK_PASSWORD }}
+        run: python3 scripts/fetch_debut.py
+
+      - name: Commit and Push
+        run: |
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/debut.json
+          git commit -m "Update debut: $(date -u +'%Y-%m-%d %H:%M:%S UTC')" || exit 0
+          git pull --rebase origin main
+          git push origin main
