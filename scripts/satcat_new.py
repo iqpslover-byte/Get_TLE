@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """SATCAT の新着 → data/satnew.json（アプリの NEW 用）と _new_satcat.md（Issue＝メールの文面・コミットしない）。
-朝 ＝fetch_debut.py が登録日を取った時に note() を呼ぶ（前の控え debut.json に無い番号＝新着）。
-夕方＝このファイルを直接流す。毎時の satcat.json と控えを比べるだけ＝Space-Track へは問い合わせない（登録日は翌朝に埋まる）。
+登録日を取る時＝fetch_debut.py が note() を呼ぶ（前の控え debut.json に無い番号＝新着）。
+毎回＝このファイルを直接流す。satcat.json と控えを比べるだけ＝Space-Track へは問い合わせない（登録日は次に取った時に埋まる）。
+fetch-tle.yml と fetch-debut.yml の両方から流す（GitHub の定時実行は遅れや飛ばしがあるため）。
 satnew.json の first＝見つけた時刻。アプリはここから24時間を NEW にする（rpo.json と同じ）。一度知らせた物は二度知らせない"""
 import json, os
 from datetime import datetime, timedelta, timezone

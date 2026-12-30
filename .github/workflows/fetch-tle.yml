@@ -9,11 +9,18 @@ permissions:
   contents: write
   issues: write        # 登録衛星を読めなかった時に Issue で知らせる（GitHub がメールを送る）
 
+# fetch-tle.yml と fetch-debut.yml を同時に流さない（同じ新着を二度知らせない・登録日を二度取らない）
+concurrency:
+  group: satcat
+  cancel-in-progress: false
+
 jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # 順番待ちの間に進んだ分も含めた最新で始める
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -217,6 +224,18 @@ jobs:
           SPACETRACK_PASSWORD: ${{ secrets.SPACETRACK_PASSWORD }}
         run: python3 scripts/fetch_tip_hist.py
 
+      # SATCAT の新着のお知らせと、その日のカタログ登録日（fetch-debut.yml と同じ事・先に動いた方が知らせる）
+      - name: Fetch satcat_debut (once a day)
+        continue-on-error: true
+        env:
+          SPACETRACK_USERNAME: ${{ secrets.SPACETRACK_USERNAME }}
+          SPACETRACK_PASSWORD: ${{ secrets.SPACETRACK_PASSWORD }}
+        run: python3 scripts/fetch_debut.py --if-due
+
+      - name: Check new objects from satcat.json
+        continue-on-error: true
+        run: python3 scripts/satcat_new.py
+
       - name: Commit and Push
         run: |
           git config --local user.email "iqps.lover@gmail.com"
@@ -225,8 +244,17 @@ jobs:
           git add data/spaceweather.csv 2>/dev/null || true
           git add data/tip.json 2>/dev/null || true
           git add data/tip_hist.json 2>/dev/null || true
+          git add data/debut.json data/satnew.json
+          git add data/debut_try.json 2>/dev/null || true
           git commit -m "Update satcat: $(date -u +'%Y-%m-%d %H:%M:%S UTC')" || echo "No changes to commit"
+          git pull --rebase origin main
           git push origin main
+
+      - name: Notify new objects
+        if: ${{ hashFiles('_new_satcat.md') != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/notify_satcat.sh "${{ github.repository_owner }}"
 
       # 登録衛星を読めなかった時だけ Issue で知らせる（キラー衛星の知らせと同じ方式）。開いたままの知らせがある間は立てない＝毎時の重複を防ぐ。
       # 直したらその Issue を閉じる＝次にまた読めなくなった時に知らせる

@@ -1,11 +1,11 @@
 name: Fetch catalog debut dates
 
-# カタログ登録日（satcat_debut）。この種類は1日1回・17:00 UTC 以降という目安＝毎日 21:15 UTC（日本時間 6:15）に1回だけ。
-# 登録は1日1回まとめて 17:00〜20:45 UTC ごろに載る（2026-11-25〜12-28 の実測）＝その後に取る。
-# 09:15 UTC（日本時間 18:15）の回は、毎時の satcat.json と控えを比べて朝の取りこぼしを拾うだけ＝Space-Track へは問い合わせない。
+# カタログ登録日（satcat_debut）と SATCAT の新着のお知らせ。
+# GitHub の定時実行は数時間遅れたり飛ばされたりする＝同じ事を fetch-tle.yml の中でも行い、先に動いた方が知らせる。
+# 登録日は1日1回・17:00 UTC 以降という目安＝その日の分をまだ取っていない時だけ取る（fetch_debut.py --if-due）。
+# 登録は1日1回まとめて 17:00〜20:45 UTC ごろに載る（2026-11-25〜12-28 の実測）＝21:00 UTC より後に取る。
 # 新着があれば Issue を立てる＝GitHub がメールを送る（rpo.yml と同じ方式）。
-# 毎時の fetch-tle.yml（0分）と rpo.yml（30分）に push がぶつからない分にする。
-# 手動で流した時は夕方と同じ動き。登録日も取り直す時だけ debut に true（★1日1回の目安を超えない事）
+# 手動で流した時も同じ動き。必ず取り直す時だけ debut に true（★1日1回の目安を超えない事）
 on:
   schedule:
     - cron: '15 21 * * *'
@@ -21,12 +21,19 @@ permissions:
   contents: write
   issues: write        # 新着を Issue で知らせる
 
+# fetch-tle.yml と fetch-debut.yml を同時に流さない（同じ新着を二度知らせない・登録日を二度取らない）
+concurrency:
+  group: satcat
+  cancel-in-progress: false
+
 jobs:
   debut:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # 順番待ちの間に進んだ分も含めた最新で始める
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -36,15 +43,14 @@ jobs:
       - name: Install dependencies
         run: pip install requests
 
-      - name: Fetch satcat_debut
-        if: ${{ github.event.schedule == '15 21 * * *' || github.event.inputs.debut == 'true' }}
+      - name: Fetch satcat_debut (once a day)
+        continue-on-error: true
         env:
           SPACETRACK_USERNAME: ${{ secrets.SPACETRACK_USERNAME }}
           SPACETRACK_PASSWORD: ${{ secrets.SPACETRACK_PASSWORD }}
-        run: python3 scripts/fetch_debut.py
+        run: python3 scripts/fetch_debut.py ${{ github.event.inputs.debut != 'true' && '--if-due' || '' }}
 
       - name: Check new objects from satcat.json
-        if: ${{ !(github.event.schedule == '15 21 * * *' || github.event.inputs.debut == 'true') }}
         run: python3 scripts/satcat_new.py
 
       - name: Commit and Push
@@ -52,21 +58,13 @@ jobs:
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add data/debut.json data/satnew.json
+          git add data/debut_try.json 2>/dev/null || true
           git commit -m "Update debut: $(date -u +'%Y-%m-%d %H:%M:%S UTC')" || exit 0
           git pull --rebase origin main
           git push origin main
 
-      # 立ててすぐ閉じる（知らせるのが目的）。★Actions から立てないと自分に通知されない
       - name: Notify new objects
         if: ${{ hashFiles('_new_satcat.md') != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh label create satcat --color 1D76DB --description "SATCATの新着" --force
-          title=$(head -1 _new_satcat.md)
-          tail -n +2 _new_satcat.md > body.md
-          echo "" >> body.md
-          echo "@${{ github.repository_owner }}" >> body.md
-          url=$(gh issue create --title "$title" --body-file body.md --label satcat)
-          echo "$url"
-          gh issue close "$url" --comment "お知らせのみ（自動）"
+        run: bash scripts/notify_satcat.sh "${{ github.repository_owner }}"
