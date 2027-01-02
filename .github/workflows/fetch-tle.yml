@@ -207,6 +207,12 @@ jobs:
         continue-on-error: true
         run: python3 scripts/fetch_spaceweather.py
 
+      # 日本の情報収集衛星（Space-Track に TLE が無い）をアマチュア観測の配布から取る。
+      # 失敗しても TLE の配信は止めない（前回のファイルがそのまま残る）
+      - name: Fetch IGS elements (amateur observations)
+        continue-on-error: true
+        run: python3 scripts/fetch_obs_tle.py
+
       # 再突入予測（Space-Track の TIP）。OP's LAB Maps の「再突入予測」レイヤー用。
       # 失敗しても TLE の配信は止めない（前回のファイルがそのまま残る）
       - name: Fetch reentry predictions (TIP)
@@ -242,6 +248,7 @@ jobs:
           git config --local user.name "iqpslover-byte"
           git add data/satcat.json data/satcat_meta.json data/tle_recent.json data/tracked.json
           git add data/spaceweather.csv 2>/dev/null || true
+          git add data/tle_obs.json 2>/dev/null || true
           git add data/tip.json 2>/dev/null || true
           git add data/tip_hist.json 2>/dev/null || true
           git add data/debut.json data/satnew.json
